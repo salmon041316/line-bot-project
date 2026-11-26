@@ -56,7 +56,8 @@
                 const card = document.createElement('div');
                 card.className = 'review-card';
                 
-                const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(review.toilet_name)}`;
+                // 後端已依經緯度產生地圖連結；沒有的話才用廁所名稱搜尋
+                const mapUrl = review.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(review.toilet_name)}`;
                 const writeReviewUrl = `https://liff.line.me/2011608763-NWNQFgKI?toilet_id=${encodeURIComponent(review.toilet_name)}`;
 
                 card.innerHTML = `
@@ -87,7 +88,7 @@
                 const card = document.createElement('div');
                 card.className = 'unreviewed-card'; 
                 
-                const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.toilet_name)}`;
+                const mapUrl = item.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.toilet_name)}`;
                 const writeReviewUrl = `https://liff.line.me/2011608763-NWNQFgKI?toilet_id=${encodeURIComponent(item.toilet_name)}`;
 
                 // 🌟 更新排版：使用 flex-direction: column 讓標籤與文字分開兩行，並設定 fit-content 防止標籤變形

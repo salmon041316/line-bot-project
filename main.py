@@ -9,7 +9,7 @@ from review_logic import (
     save_review_to_db, get_reviews_by_toilet, get_latest_reviews, 
     search_toilets_from_master, check_user_can_review, get_all_reviews_for_admin, 
     delete_review_by_id, add_coupon, get_all_coupons, get_user_review_count, 
-    assign_coupon_to_user, get_user_wallet
+    assign_coupon_to_user, get_user_wallet, get_toilet_locations
 )
 from geopy.distance import great_circle
 
@@ -25,7 +25,7 @@ from linebot.models import (
 )
 # 請確保 favorite_logic.py 跟 main.py 放在同一個資料夾
 from favorite_logic import add_favorite, get_my_favorites, remove_favorite
-from flex_templates import create_toilet_flex_message, create_favorites_flex
+from flex_templates import create_toilet_flex_message, create_favorites_flex, build_map_url
 
 from flask import session
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -74,7 +74,9 @@ def find_nearest_toilets_shuangbei(user_lat, user_lon):
             results.append({
                 'name': t['name'],
                 'address': t['address'], 
-                'distance': round(dist)
+                'distance': round(dist),
+                'latitude': toilet_lat,
+                'longitude': toilet_lon
             })
         except Exception:
             # 萬一某筆廁所資料剛好沒有經緯度，就跳過它，避免程式崩潰
@@ -190,18 +192,31 @@ def api_get_wallet(user_id):
 # 【前端讀取與搜尋評價 API】
 # ---------------------------------------------------------
 
+def add_review_map_urls(reviews):
+    """幫每筆評價加上地圖連結 (評價只存廁所名稱，先查出經緯度再產生連結)"""
+    locations = get_toilet_locations([r['toilet_name'] for r in reviews])
+    for r in reviews:
+        r['map_url'] = build_map_url(r['toilet_name'], *locations.get(r['toilet_name'], ()))
+    return reviews
+
+def add_toilet_map_urls(toilets):
+    """幫每筆廁所搜尋結果加上地圖連結 (用經緯度定位)"""
+    for t in toilets:
+        t['map_url'] = build_map_url(t['toilet_name'], t.get('latitude'), t.get('longitude'), t.get('address'))
+    return toilets
+
 @app.route('/api/reviews/latest', methods=['GET'])
 def api_get_latest_reviews_only():
     """前端網頁用來抓取「最新評價」的專屬通道"""
     data = get_latest_reviews()
-    return jsonify(data)
+    return jsonify(add_review_map_urls(data))
 
 @app.route('/api/reviews/<keyword>', methods=['GET'])
 def api_search_reviews_by_keyword(keyword):
     """前端網頁用來「搜尋特定廁所評價」的動態路徑通道 (解決 404 錯誤)"""
     # 專門接住前端把關鍵字直接放在網址後面的請求，例如 /api/reviews/西門
     data = get_reviews_by_toilet(keyword)
-    return jsonify(data)
+    return jsonify(add_review_map_urls(data))
 
 @app.route('/api/reviews', methods=['GET'])
 def api_get_reviews():
@@ -215,14 +230,14 @@ def api_get_reviews():
         # 沒輸入關鍵字：預設顯示最新評價
         data = get_latest_reviews()
         
-    return jsonify(data)
+    return jsonify(add_review_map_urls(data))
 
 @app.route('/api/search_toilets/<keyword>', methods=['GET'])
 def api_search_toilets_by_keyword(keyword):
     """前端網頁用來「搜尋廁所基本資料」的動態路徑通道 (解決 404 錯誤)"""
     # 專門接住 /api/search_toilets/西門 這種請求
     data = search_toilets_from_master(keyword)
-    return jsonify(data)
+    return jsonify(add_toilet_map_urls(data))
 
 @app.route('/api/search_toilets', methods=['GET'])
 def api_search_toilets():
@@ -232,7 +247,7 @@ def api_search_toilets():
         return jsonify([])
     
     data = search_toilets_from_master(keyword)
-    return jsonify(data)
+    return jsonify(add_toilet_map_urls(data))
 
 # ==========================================
 # 🛡️ 營運後台專區 (Session 憑證與密碼加密)
@@ -457,7 +472,9 @@ def handle_location(event):
             encoded_name = quote(toilet_name)
 
             # 這裡直接呼叫剛剛搬到 flex_templates.py 的函數！
-            bubble = create_toilet_flex_message(i, toilet_name, distance, address, encoded_name)
+            # 查看地圖用經緯度定位，避免廁所名稱太詳細導致 Google 地圖搜尋不到
+            map_url = build_map_url(toilet_name, t['latitude'], t['longitude'], address)
+            bubble = create_toilet_flex_message(i, toilet_name, distance, address, encoded_name, map_url)
 
             # 把設定好的卡片加進列表中
             flex_bubbles.append(bubble)
@@ -527,7 +544,7 @@ def handle_text(event):
             )
         else:
             # 3. 如果有名單，就把名單丟進製造機，做成Flex Message
-            flex_content = create_favorites_flex(favorites_list)
+            flex_content = create_favorites_flex(favorites_list, get_toilet_locations(favorites_list))
             
             line_bot_api.reply_message(
                 event.reply_token,

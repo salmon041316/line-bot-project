@@ -107,23 +107,28 @@ def get_latest_reviews(limit=10):
         conn.close()
 
 def search_toilets_from_master(keyword):
-    # 從系統的「廁所主資料表」中，模糊搜尋包含關鍵字的廁所名稱
+    # 從系統的「廁所主資料表」中，模糊搜尋包含關鍵字的廁所名稱 (一併帶出經緯度與地址，供地圖連結使用)
     try:
         conn = sqlite3.connect('bot_data.db')
-        conn.row_factory = sqlite3.Row 
+        conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        
+
         cursor.execute('''
-            SELECT name AS toilet_name 
-            FROM toilets 
+            SELECT name AS toilet_name, latitude, longitude, address
+            FROM toilets
             WHERE name LIKE ?
         ''', (f'%{keyword}%',))
-        
+
         rows = cursor.fetchall()
-        
+
         result_list = []
         for row in rows:
-            result_list.append({"toilet_name": row["toilet_name"]})
+            result_list.append({
+                "toilet_name": row["toilet_name"],
+                "latitude": row["latitude"],
+                "longitude": row["longitude"],
+                "address": row["address"]
+            })
             
         return result_list
         
@@ -131,6 +136,42 @@ def search_toilets_from_master(keyword):
         print(f"搜尋廁所資料庫失敗: {e}")
         return [] 
         
+    finally:
+        conn.close()
+
+def get_toilet_locations(names):
+    """
+    依廁所名稱查詢經緯度與地址，回傳 {名稱: (緯度, 經度, 地址)}
+    收藏與評價只存廁所名稱；若同名廁所在不同位置，無法判斷是哪一間，就不回傳 (地圖改用名稱搜尋)
+    """
+    names = list({n for n in names if n})
+    result = {}
+    if not names:
+        return result
+    try:
+        conn = sqlite3.connect('bot_data.db')
+        cursor = conn.cursor()
+        rows = []
+        # SQLite 一次最多帶 999 個參數，分批查詢
+        for i in range(0, len(names), 900):
+            batch = names[i:i + 900]
+            cursor.execute(
+                f"SELECT name, latitude, longitude, address FROM toilets WHERE name IN ({','.join('?' * len(batch))})",
+                batch)
+            rows += cursor.fetchall()
+
+        grouped = {}
+        for name, lat, lng, address in rows:
+            grouped.setdefault(name, []).append((lat, lng, address))
+        for name, places in grouped.items():
+            spots = {(round(float(lat), 4), round(float(lng), 4)) for lat, lng, _ in places if lat is not None and lng is not None}
+            if len(spots) <= 1:
+                result[name] = places[0]
+        return result
+
+    except Exception as e:
+        print(f"查詢廁所位置失敗: {e}")
+        return {}
     finally:
         conn.close()
 
