@@ -25,7 +25,7 @@
             </div>
             <div class="card-body p-4">
                 <div class="mb-3">
-                    <input type="text" id="adminUser" class="form-control" placeholder="請輸入管理帳號" value="admin">
+                    <input type="text" id="adminUser" class="form-control" placeholder="請輸入管理帳號">
                 </div>
                 <div class="mb-3">
                     <input type="password" id="adminPwd" class="form-control" placeholder="請輸入管理密碼">
@@ -289,6 +289,7 @@
                 await fetch('/api/logout', { method: 'POST' });
             } catch (err) { console.error(err); }
             
+            document.getElementById('adminUser').value = "";
             document.getElementById('adminPwd').value = "";
             document.getElementById('adminSection').style.display = 'none';
             document.getElementById('loginSection').style.display = 'block';
